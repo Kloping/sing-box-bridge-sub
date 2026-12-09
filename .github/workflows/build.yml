@@ -29,11 +29,13 @@ jobs:
 #            os: macos-13
 #            args: --mac --x64
           - name: macOS arm64
-            os: macos-14
+            # macOS 镜像标签不锁定具体版本：macos-14 已于 2026-11-02 退役，
+            # 锁定退役标签的作业不会被调度，而是直接 cancelled（0 步骤），拖垮整个发布矩阵。
+            os: macos-latest
             args: --mac --arm64
             artifact_path: release/*.dmg
           - name: macOS universal
-            os: macos-14
+            os: macos-latest
             args: --mac --universal
             artifact_path: release/*.dmg
           - name: Linux x64
