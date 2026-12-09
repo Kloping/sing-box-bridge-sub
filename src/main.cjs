@@ -71,11 +71,24 @@ async function appendCoreLog(text) {
 }
 
 function sendNodeStatus() {
-  mainWindow?.webContents.send('node:status', { runningNodes: proxyJob ? proxyJob.nodes.map(toPublicProxy) : [] });
+  mainWindow?.webContents.send('node:status', { runningNodes: proxyJob ? proxyJob.nodes.map((node) => toPublicProxy(node, proxyJob.auth)) : [] });
 }
 
-function toPublicProxy(job) {
-  return { nodeId: job.id, mode: job.mode || 'mixed', listen: job.listen || DEFAULT_LISTEN, port: job.proxyPort };
+/**
+ * 转换运行中节点的对外视图；认证信息只暴露是否启用与用户名，不返回密码。
+ * @param {object} node 运行中的节点
+ * @param {{enabled?: boolean, username?: string}} [auth] 该次运行使用的认证配置
+ * @returns {object} 可安全发送给渲染进程的代理信息
+ */
+function toPublicProxy(node, auth) {
+  return {
+    nodeId: node.id,
+    mode: node.mode || 'mixed',
+    listen: node.listen || DEFAULT_LISTEN,
+    port: node.proxyPort,
+    authEnabled: Boolean(auth?.enabled),
+    username: auth?.enabled ? auth.username : ''
+  };
 }
 
 function validateProxyPort(port) {
@@ -96,6 +109,72 @@ async function saveDefaultPort(port) {
   return value;
 }
 
+const PROXY_USERNAME_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
+const PROXY_PASSWORD_MAX_LENGTH = 64;
+const PROXY_AUTH_DISABLED = Object.freeze({ enabled: false, username: '', password: '' });
+
+/**
+ * 校验并标准化代理认证配置。关闭认证时丢弃账号密码，保证默认无认证。
+ * @param {{enabled?: boolean, username?: string, password?: string}} [input] 原始认证配置
+ * @returns {{enabled: boolean, username: string, password: string}} 标准化后的认证配置
+ */
+function normalizeProxyAuth(input) {
+  if (!input || !input.enabled) return { ...PROXY_AUTH_DISABLED };
+  const username = String(input.username ?? '').trim();
+  const password = String(input.password ?? '');
+  if (!PROXY_USERNAME_PATTERN.test(username)) throw new Error('代理用户名需为 1-32 位字母、数字、点、下划线或短横线');
+  if (!password) throw new Error('开启代理认证后必须填写密码');
+  if (password.length > PROXY_PASSWORD_MAX_LENGTH) throw new Error(`代理密码不能超过 ${PROXY_PASSWORD_MAX_LENGTH} 位`);
+  if (/[\u0000-\u001f\u007f]/.test(password)) throw new Error('代理密码不能包含控制字符');
+  return { enabled: true, username, password };
+}
+
+/**
+ * 读取已保存的代理认证配置；配置损坏时按无认证处理，避免核心启动失败。
+ * @returns {Promise<{enabled: boolean, username: string, password: string}>} 认证配置
+ */
+async function getProxyAuth() {
+  const settings = await readJson(settingsFile, {});
+  try {
+    return normalizeProxyAuth(settings.proxyAuth);
+  } catch {
+    return { ...PROXY_AUTH_DISABLED };
+  }
+}
+
+/**
+ * 保存代理认证配置。若有节点代理正在运行，立即重建配置并重启 sing-box 使认证生效。
+ * 认证配置会先落盘；重启失败时返回 warning 而不是抛错，避免前端状态与实际设置不一致。
+ * @param {{enabled?: boolean, username?: string, password?: string}} input 认证配置
+ * @returns {Promise<{proxyAuth: object, warning?: string}>} 已保存的认证配置与可能的重启告警
+ */
+async function saveProxyAuth(input) {
+  const proxyAuth = normalizeProxyAuth(input);
+  const settings = await readJson(settingsFile, {});
+  await writeJson(settingsFile, { ...settings, proxyAuth });
+  if (!proxyJob?.nodes?.length) return { proxyAuth };
+  try {
+    await restartProxy(proxyJob.nodes);
+    return { proxyAuth };
+  } catch (error) {
+    return { proxyAuth, warning: `认证已保存，但重启 sing-box 失败：${error.message}` };
+  }
+}
+
+/**
+ * 拼接本地 mixed 代理地址；启用认证时带上用户名密码，供节点连通性测试使用。
+ * @param {object} node 运行中的节点
+ * @returns {string} 代理 URL
+ */
+function proxyUrlForRuntime(node) {
+  const auth = proxyJob?.auth;
+  const host = String(node.listen || DEFAULT_LISTEN);
+  const credentials = auth?.enabled
+    ? `${encodeURIComponent(auth.username)}:${encodeURIComponent(auth.password)}@`
+    : '';
+  return `http://${credentials}${host.includes(':') ? `[${host}]` : host}:${validateProxyPort(node.proxyPort)}`;
+}
+
 async function stopProxy() {
   const job = proxyJob;
   if (!job) return false;
@@ -112,7 +191,8 @@ async function restartProxy(nodes) {
     await stopProxy();
     return;
   }
-  const config = await buildConfig(nodes, path.join(__dirname, 'test', 'config.json'), { listen: DEFAULT_LISTEN, mode: 'mixed' });
+  const auth = await getProxyAuth();
+  const config = await buildConfig(nodes, path.join(__dirname, 'test', 'config.json'), { listen: DEFAULT_LISTEN, mode: 'mixed', auth });
   await fsp.mkdir(getRuntimeDirectory(), { recursive: true });
   const configPath = getRuntimeConfigPath();
   const tempConfig = `${configPath}.tmp`;
@@ -137,7 +217,7 @@ async function restartProxy(nodes) {
   const logStream = fs.createWriteStream(getCoreLogPath(), { flags: 'a' });
   child.stdout?.pipe(logStream, { end: false });
   child.stderr?.pipe(logStream, { end: false });
-  const job = { process: child, nodes, configPath };
+  const job = { process: child, nodes, configPath, auth };
   proxyJob = job;
   child.once('close', () => {
     logStream.end();
@@ -174,7 +254,7 @@ async function startProxyBatch(requests) {
   }
   await restartProxy(nodes);
   await subscriptionService.selectNode(selectedNodes[selectedNodes.length - 1].id);
-  return { runningNodes: nodes.map(toPublicProxy) };
+  return { runningNodes: proxyJob ? proxyJob.nodes.map((node) => toPublicProxy(node, proxyJob.auth)) : [] };
 }
 
 async function stopProxyNodes(nodeIds) {
@@ -182,7 +262,7 @@ async function stopProxyNodes(nodeIds) {
   const ids = new Set(nodeIds);
   const nodes = proxyJob?.nodes.filter((node) => !ids.has(node.id)) || [];
   await restartProxy(nodes);
-  return { runningNodes: nodes.map(toPublicProxy) };
+  return { runningNodes: proxyJob ? proxyJob.nodes.map((node) => toPublicProxy(node, proxyJob.auth)) : [] };
 }
 
 async function cleanupCore() {
@@ -259,7 +339,7 @@ async function testProxyNode(nodeId) {
   if (typeof nodeId !== 'string' || !nodeId) throw new Error('无效的节点 ID');
   const node = proxyJob?.nodes.find((item) => item.id === nodeId);
   if (!node) throw new Error('该节点代理尚未开启');
-  const proxyUrl = `http://${node.listen.includes(':') ? `[${node.listen}]` : node.listen}:${validateProxyPort(node.proxyPort)}`;
+  const proxyUrl = proxyUrlForRuntime(node);
   const maxAttempts = 3;
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -469,7 +549,7 @@ ipcMain.handle('core:status', async () => ({
   logPath: getLogPath(),
   coreLogPath: getCoreLogPath(),
   defaultPort: await getDefaultPort(),
-  proxy: proxyJob ? { nodes: proxyJob.nodes.map(toPublicProxy), configPath: getRuntimeConfigPath() } : null,
+  proxy: proxyJob ? { nodes: proxyJob.nodes.map((node) => toPublicProxy(node, proxyJob.auth)), configPath: getRuntimeConfigPath() } : null,
   download: downloadJob ? { status: downloadJob.status, received: downloadJob.received, total: downloadJob.total } : null
 }));
 ipcMain.handle('core:save-config', async () => {
@@ -486,8 +566,9 @@ ipcMain.handle('core:save-config', async () => {
 ipcMain.handle('core:open-log', () => shell.openPath(getLogPath()));
 ipcMain.handle('core:open-core-log', () => shell.openPath(getCoreLogPath()));
 ipcMain.handle('core:cleanup', cleanupCore);
-ipcMain.handle('settings:get', async () => ({ defaultPort: await getDefaultPort() }));
+ipcMain.handle('settings:get', async () => ({ defaultPort: await getDefaultPort(), proxyAuth: await getProxyAuth() }));
 ipcMain.handle('settings:set-port', async (_event, port) => ({ defaultPort: await saveDefaultPort(port) }));
+ipcMain.handle('settings:set-auth', async (_event, payload) => saveProxyAuth(payload || {}));
 ipcMain.handle('core:download-start', async (_event, downloadProxy) => {
   if (downloadJob) throw new Error('已有核心下载任务正在进行');
   downloadJob = { status: 'starting', downloadProxy: String(downloadProxy || '').trim(), received: 0, total: 0, pauseRequested: false, cancelled: false };
@@ -557,7 +638,7 @@ ipcMain.handle('subscription:refresh-all', async () => {
 });
 ipcMain.handle('node:list', async (_event, filters) => {
   const { selectedNodeId, nodes } = await subscriptionService.listNodes(filters || {});
-  const running = new Map((proxyJob?.nodes || []).map((node) => [node.id, toPublicProxy(node)]));
+  const running = new Map((proxyJob?.nodes || []).map((node) => [node.id, toPublicProxy(node, proxyJob.auth)]));
   return { selectedNodeId, runningNodes: [...running.values()], nodes: nodes.map(toPublicNode) };
 });
 ipcMain.handle('node:start', async (_event, payload = {}) => {

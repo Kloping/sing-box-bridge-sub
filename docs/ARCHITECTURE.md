@@ -123,7 +123,7 @@ sing-box config.json
 ```text
 subscriptions.json  订阅来源和缓存元数据
 nodes.json           规范化节点和用户选择
-settings.json        监听地址、端口、日志级别等
+settings.json        监听地址、端口、代理认证、日志级别等
 runtime/             当前生成配置和运行日志
 ```
 

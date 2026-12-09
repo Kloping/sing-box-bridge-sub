@@ -40,5 +40,6 @@ contextBridge.exposeInMainWorld('coreApi', {
 
 contextBridge.exposeInMainWorld('settingsApi', {
   get: () => ipcRenderer.invoke('settings:get'),
-  setPort: (port) => ipcRenderer.invoke('settings:set-port', port)
+  setPort: (port) => ipcRenderer.invoke('settings:set-port', port),
+  setAuth: (payload) => ipcRenderer.invoke('settings:set-auth', payload)
 });

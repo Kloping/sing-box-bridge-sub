@@ -152,3 +152,15 @@ test('maps Clash Hysteria2 ports range', async () => {
   }, path.join(__dirname, '..', 'test', 'config.json'));
   assert.deepEqual(config.outbounds[0].server_ports, ['20000:30000']);
 });
+
+test('adds inbound users only when proxy authentication is enabled', async () => {
+  const template = path.join(__dirname, '..', 'test', 'config.json');
+  const node = {
+    id: 'node-1', type: 'ss', server: 'example.com', port: 443, proxyPort: 12080,
+    raw: { cipher: 'aes-128-gcm', password: 'secret' }
+  };
+  const withAuth = await buildConfig(node, template, { auth: { enabled: true, username: 'bridge', password: 'p@ss' } });
+  assert.deepEqual(withAuth.inbounds[0].users, [{ username: 'bridge', password: 'p@ss' }]);
+  assert.equal((await buildConfig(node, template)).inbounds[0].users, undefined);
+  assert.equal((await buildConfig(node, template, { auth: { enabled: false, username: 'bridge', password: 'p@ss' } })).inbounds[0].users, undefined);
+});

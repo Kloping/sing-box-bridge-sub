@@ -165,7 +165,7 @@
           <div>
             <p class="eyebrow">RUNTIME SETTINGS</p>
             <h1>运行设置</h1>
-            <p class="muted">查看节点、订阅和 sing-box 运行状态，管理核心与默认代理端口。</p>
+            <p class="muted">查看节点、订阅和 sing-box 运行状态，管理核心、默认代理端口与代理认证。</p>
           </div>
           <div class="header-status"><i></i><span id="settingsRuntimeStatus">检查中...</span></div>
         </header>
@@ -185,7 +185,7 @@
             </div>
           </div>
           <div class="project-info-grid">
-            <div><span>当前版本</span><strong>0.3.0</strong></div>
+            <div><span>当前版本</span><strong>0.3.1</strong></div>
             <div><span>作者</span><strong>github@kloping</strong></div>
             <div><span>开源许可遵循</span><strong>PolyForm Noncommercial License 1.0.0</strong></div>
           </div>
@@ -213,6 +213,31 @@
             <button id="settingsOpenDownloadLog" class="secondary" type="button">下载日志</button>
             <button id="settingsOpenCoreLog" class="secondary" type="button">运行日志</button>
           </div>
+        </section>
+
+        <section class="card settings-card">
+          <div class="section-title">
+            <div class="section-icon" aria-hidden="true">A</div>
+            <div>
+              <h2>代理认证</h2>
+              <p class="muted">为本地 mixed 代理设置用户名和密码。默认不认证；开启后客户端必须携带凭据才能使用代理端口。</p>
+            </div>
+          </div>
+          <form id="proxyAuthForm" class="proxy-auth-form">
+            <label class="auth-switch">
+              <span class="auth-switch-main"><input id="proxyAuthEnabled" type="checkbox" /><strong>启用用户名密码认证</strong></span>
+              <small id="proxyAuthStateLabel">当前未启用</small>
+            </label>
+            <div id="proxyAuthFields" class="auth-fields" aria-disabled="true">
+              <label><span>用户名</span><input id="proxyAuthUsername" type="text" maxlength="32" placeholder="例如 bridge" autocomplete="off" spellcheck="false" disabled /></label>
+              <label><span>密码</span><input id="proxyAuthPassword" type="password" maxlength="64" placeholder="至少 1 位，最长 64 位" autocomplete="new-password" disabled /></label>
+            </div>
+            <div class="auth-footer">
+              <p id="proxyAuthHint" class="auth-hint">当前未启用认证，任何程序都能直接使用本地代理端口。</p>
+              <button class="primary" type="submit">保存认证设置</button>
+            </div>
+            <p id="settingsAuthMessage" class="form-message" role="status"></p>
+          </form>
         </section>
       </section>
     </main>
@@ -303,7 +328,7 @@
           </div>
         </div>
         <form id="batchNodeSettingsForm">
-          <p class="modal-description">每个节点使用一个本地 mixed 无认证代理端口，确认后会合并配置并重启 sing-box。</p>
+          <p class="modal-description">每个节点使用一个本地 mixed 代理端口，认证方式跟随“运行设置”中的代理认证配置，确认后会合并配置并重启 sing-box。</p>
           <div id="batchNodeSettingsList" class="batch-node-settings-list"></div>
           <p id="batchNodeMessage" class="form-message" role="status"></p>
           <div class="modal-actions">

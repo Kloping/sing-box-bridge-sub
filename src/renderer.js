@@ -57,6 +57,14 @@ const settingsCleanupCore = document.querySelector('#settingsCleanupCore');
 const settingsOpenDownloadLog = document.querySelector('#settingsOpenDownloadLog');
 const settingsOpenCoreLog = document.querySelector('#settingsOpenCoreLog');
 const settingsSaveConfig = document.querySelector('#settingsSaveConfig');
+const proxyAuthForm = document.querySelector('#proxyAuthForm');
+const proxyAuthEnabled = document.querySelector('#proxyAuthEnabled');
+const proxyAuthStateLabel = document.querySelector('#proxyAuthStateLabel');
+const proxyAuthFields = document.querySelector('#proxyAuthFields');
+const proxyAuthUsername = document.querySelector('#proxyAuthUsername');
+const proxyAuthPassword = document.querySelector('#proxyAuthPassword');
+const proxyAuthHint = document.querySelector('#proxyAuthHint');
+const settingsAuthMessage = document.querySelector('#settingsAuthMessage');
 const themeSelect = document.querySelector('#themeSelect');
 
 let subscriptions = [];
@@ -68,6 +76,7 @@ let pendingNodeId = null;
 let selectedNodeIds = new Set();
 let downloadActive = false;
 let defaultPort = 12080;
+let proxyAuth = { enabled: false, username: '', password: '' };
 let nodeLayout = localStorage.getItem('nodeLayout') === 'table' ? 'table' : 'list';
 const nodeTestResults = new Map();
 const nodeTestPending = new Set();
@@ -319,6 +328,15 @@ function renderNodeFilters() {
 
 const TYPE_BADGES = { ss: 'SS', vmess: 'VM', vless: 'VL', trojan: 'TR', socks5: 'S5', http: 'HTTP', hysteria2: 'HY' };
 
+/**
+ * 渲染运行中节点的认证标识文案。
+ * @param {{authEnabled?: boolean, username?: string}} proxy 代理信息
+ * @returns {string} 认证状态文案
+ */
+function proxyAuthLabel(proxy) {
+  return proxy?.authEnabled ? `认证 ${escapeHtml(proxy.username)}` : '无认证';
+}
+
 function renderNodeList() {
   nodeList.classList.toggle('table-view', nodeLayout === 'table');
   nodeListViewButton.classList.toggle('active', nodeLayout === 'list');
@@ -354,9 +372,9 @@ function renderNodeList() {
         <div class="node-main">
           <h3>${renderName(node.name)}${running && !tableRow ? ' <span class="selected-tag">代理运行中</span>' : ''}</h3>
           <p>${escapeHtml(node.type)} · ${escapeHtml(node.server)}:${escapeHtml(node.port)}${unsupported ? ` · <span class="unsupported">${escapeHtml(node.error)}</span>` : ''}</p>
-          ${proxy && !tableRow ? `<span class="node-proxy-meta">代理：${escapeHtml(proxy.mode)} · ${escapeHtml(proxy.listen)}:${escapeHtml(proxy.port)}</span>${testOutput}` : ''}
+          ${proxy && !tableRow ? `<span class="node-proxy-meta">代理：${escapeHtml(proxy.mode)} · ${escapeHtml(proxy.listen)}:${escapeHtml(proxy.port)} · ${proxyAuthLabel(proxy)}</span>${testOutput}` : ''}
         </div>
-        ${tableRow ? `<div class="node-table-proxy">${proxy ? `<span class="proxy-status running-status">运行中</span><span>${escapeHtml(proxy.listen)}:${escapeHtml(proxy.port)}</span>${testOutput}` : '<span class="proxy-status">未启动</span>'}</div>` : ''}
+        ${tableRow ? `<div class="node-table-proxy">${proxy ? `<span class="proxy-status running-status">运行中${proxy.authEnabled ? ' · 需认证' : ''}</span><span>${escapeHtml(proxy.listen)}:${escapeHtml(proxy.port)}</span>${testOutput}` : '<span class="proxy-status">未启动</span>'}</div>` : ''}
         ${proxy ? `<button class="node-test" type="button" data-node-id="${node.id}" ${nodeTestPending.has(node.id) ? 'disabled' : ''}>${nodeTestPending.has(node.id) ? '测试中...' : '测试 IP / 延迟'}</button>` : ''}
         <div class="node-action-group">
           <span class="node-status">${unsupported ? '不支持' : running ? '运行中' : '未启动'}</span>
@@ -439,7 +457,7 @@ function closeNodeModal() {
 
 function openNodeModal(node) {
   pendingNodeId = node.id;
-  nodeModalDescription.textContent = `为“${node.name}”设置本地代理监听参数。代理无认证，启动后会合并到当前 sing-box 配置并重启。`;
+  nodeModalDescription.textContent = `为“${node.name}”设置本地代理监听参数。${proxyAuthSummary()}，启动后会合并到当前 sing-box 配置并重启。`;
   nodePortInput.value = defaultPort;
   nodeMessage.textContent = '';
   nodeModal.hidden = false;
@@ -718,11 +736,51 @@ async function loadCoreStatus() {
   renderCoreStatus(await window.coreApi.getStatus());
 }
 
+/**
+ * 生成代理认证的简短描述，用于节点启动弹窗。
+ * @returns {string} 认证状态描述
+ */
+function proxyAuthSummary() {
+  return proxyAuth.enabled ? `本地代理需要认证（用户名 ${proxyAuth.username}）` : '本地代理无认证';
+}
+
+/**
+ * 根据开关状态同步认证表单的可用性与提示文案。
+ */
+function renderProxyAuthState() {
+  const enabled = proxyAuthEnabled.checked;
+  proxyAuthUsername.disabled = !enabled;
+  proxyAuthPassword.disabled = !enabled;
+  proxyAuthFields.setAttribute('aria-disabled', String(!enabled));
+  proxyAuthStateLabel.textContent = enabled ? '已启用认证' : '当前未启用';
+  proxyAuthStateLabel.classList.toggle('enabled', enabled);
+  proxyAuthHint.classList.toggle('enabled', enabled);
+  if (enabled) {
+    const username = proxyAuthUsername.value.trim();
+    proxyAuthHint.textContent = `已开启认证：客户端需填写用户名 ${username || '（待填写）'} 与密码。保存后若有节点正在运行，sing-box 会重启使认证立即生效。`;
+  } else {
+    proxyAuthHint.textContent = '当前未启用认证，任何程序都能直接使用本地代理端口。';
+  }
+}
+
+/**
+ * 把主进程返回的认证配置写入表单与本地状态。
+ * @param {{enabled?: boolean, username?: string, password?: string}} auth 认证配置
+ */
+function applyProxyAuth(auth) {
+  proxyAuth = { enabled: Boolean(auth?.enabled), username: auth?.username || '', password: auth?.password || '' };
+  proxyAuthEnabled.checked = proxyAuth.enabled;
+  proxyAuthUsername.value = proxyAuth.username;
+  proxyAuthPassword.value = proxyAuth.password;
+  renderProxyAuthState();
+}
+
 async function loadSettings() {
   if (!window.settingsApi) return;
   const settings = await window.settingsApi.get();
   defaultPort = settings.defaultPort;
   defaultPortInput.value = defaultPort;
+  applyProxyAuth(settings.proxyAuth);
 }
 
 coreInstallButton.addEventListener('click', async () => showCoreModal(await window.coreApi.getStatus()));
@@ -780,6 +838,52 @@ defaultPortForm.addEventListener('submit', async (event) => {
   } catch (error) {
     settingsMessage.textContent = error.message;
     settingsMessage.className = 'form-message error';
+  }
+});
+
+proxyAuthEnabled.addEventListener('change', () => {
+  settingsAuthMessage.textContent = '';
+  settingsAuthMessage.className = 'form-message';
+  renderProxyAuthState();
+  if (proxyAuthEnabled.checked) proxyAuthUsername.focus();
+});
+
+proxyAuthUsername.addEventListener('input', renderProxyAuthState);
+
+proxyAuthForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  settingsAuthMessage.className = 'form-message';
+  if (proxyAuthEnabled.checked && !proxyAuthUsername.value.trim()) {
+    settingsAuthMessage.textContent = '请填写代理用户名。';
+    settingsAuthMessage.className = 'form-message error';
+    return;
+  }
+  if (proxyAuthEnabled.checked && !proxyAuthPassword.value) {
+    settingsAuthMessage.textContent = '请填写代理密码。';
+    settingsAuthMessage.className = 'form-message error';
+    return;
+  }
+  const submit = proxyAuthForm.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const result = await window.settingsApi.setAuth({
+      enabled: proxyAuthEnabled.checked,
+      username: proxyAuthUsername.value,
+      password: proxyAuthPassword.value
+    });
+    applyProxyAuth(result.proxyAuth);
+    const summary = result.proxyAuth.enabled
+      ? `已启用代理认证，用户名 ${result.proxyAuth.username}。`
+      : '已关闭代理认证，本地代理恢复为无认证。';
+    settingsAuthMessage.textContent = result.warning ? `${summary} ${result.warning}` : summary;
+    settingsAuthMessage.className = `form-message ${result.warning ? 'error' : 'success'}`;
+    await loadCoreStatus();
+    await loadNodeList();
+  } catch (error) {
+    settingsAuthMessage.textContent = error.message;
+    settingsAuthMessage.className = 'form-message error';
+  } finally {
+    submit.disabled = false;
   }
 });
 

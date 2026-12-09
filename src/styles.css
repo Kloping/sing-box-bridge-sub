@@ -78,6 +78,18 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .default-port-form { display: flex; align-items: end; gap: 13px; max-width: 440px; }
 .default-port-form label { flex: 1; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 5px; }
+.proxy-auth-form { display: grid; gap: 15px; }
+.auth-switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); cursor: pointer; }
+.auth-switch-main { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text); font-size: 12px; font-weight: 600; }
+.auth-switch input { width: 16px; height: 16px; flex: 0 0 auto; padding: 0; accent-color: var(--accent); cursor: pointer; }
+.auth-switch small { color: var(--faint); font-size: 11px; white-space: nowrap; }
+.auth-switch small.enabled { color: var(--success); }
+.auth-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; max-width: 560px; }
+.auth-fields[aria-disabled="true"] { opacity: .55; }
+.auth-fields[aria-disabled="true"] input { cursor: not-allowed; }
+.auth-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.auth-hint { max-width: 52ch; margin: 0; color: var(--faint); font-size: 11px; line-height: 1.65; }
+.auth-hint.enabled { color: var(--success); }
 .import-card { padding: 27px 29px 22px; }
 .project-info-card { margin-top: 18px; padding: 21px 29px 19px; }
 .project-info-card .section-title { margin-bottom: 18px; }
@@ -231,7 +243,7 @@ input:focus, select:focus { border-color: #658fdc; background: #101c2b; box-shad
   .node-toolbar-actions > button { flex: 1; }
   .view-switch { order: -1; width: 100%; }
   .view-switch button { flex: 1; }
-  .settings-fields, .filter-card, .runtime-stats, .runtime-details, .project-info-grid { grid-template-columns: 1fr; }
+  .settings-fields, .filter-card, .runtime-stats, .runtime-details, .project-info-grid, .auth-fields { grid-template-columns: 1fr; }
   .filter-card { padding: 16px; }
   .default-port-form { align-items: stretch; flex-direction: column; }
   .settings-actions > button { flex: 1; }

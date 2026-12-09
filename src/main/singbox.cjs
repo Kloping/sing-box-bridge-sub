@@ -103,14 +103,37 @@ function removeUndefined(value) {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, removeUndefined(item)]));
 }
 
-async function buildConfig(input, templatePath, { listen = DEFAULT_LISTEN, port = DEFAULT_PORT, mode = 'mixed' } = {}) {
+/**
+ * 把 UI/设置中的认证配置转换成 sing-box inbound 的 users 字段。
+ * sing-box 的 mixed 入站未配置 users 时即无认证，因此关闭认证时返回 undefined。
+ * @param {{enabled?: boolean, username?: string, password?: string}|undefined|null} auth 认证配置
+ * @returns {Array<{username: string, password: string}>|undefined} users 字段；无认证时为 undefined
+ */
+function inboundUsers(auth) {
+  if (!auth || auth.enabled !== true) return undefined;
+  const username = typeof auth.username === 'string' ? auth.username.trim() : '';
+  const password = typeof auth.password === 'string' ? auth.password : '';
+  if (!username || !password) return undefined;
+  return [{ username, password }];
+}
+
+/**
+ * 生成 sing-box 运行配置。
+ * @param {object|object[]} input 单个节点或节点数组
+ * @param {string} templatePath 基础模板路径
+ * @param {{listen?: string, port?: number, mode?: string, auth?: object}} [options] 监听参数与本地代理认证配置
+ * @returns {Promise<object>} sing-box 配置对象
+ */
+async function buildConfig(input, templatePath, { listen = DEFAULT_LISTEN, port = DEFAULT_PORT, mode = 'mixed', auth } = {}) {
   const template = JSON.parse(await fs.readFile(templatePath, 'utf8'));
   const nodes = Array.isArray(input) ? input : [{ ...input, proxyPort: port }];
+  const users = inboundUsers(auth);
   const inbounds = nodes.map((node, index) => ({
     type: mode,
     tag: nodes.length === 1 ? `${mode}-in` : `${mode}-in-${index + 1}`,
     listen: node.listen || listen,
-    listen_port: node.proxyPort || port
+    listen_port: node.proxyPort || port,
+    users
   }));
   const outbounds = nodes.map((node, index) => buildOutbound(node, `selected-node-${index + 1}`));
   return removeUndefined({
@@ -134,4 +157,4 @@ async function buildConfig(input, templatePath, { listen = DEFAULT_LISTEN, port 
   });
 }
 
-module.exports = { DEFAULT_LISTEN, DEFAULT_PORT, buildConfig, buildOutbound };
+module.exports = { DEFAULT_LISTEN, DEFAULT_PORT, buildConfig, buildOutbound, inboundUsers };
